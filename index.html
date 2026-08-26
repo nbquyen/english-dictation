@@ -968,6 +968,7 @@ function loadSentence(idx) {
   if(idx>=subtitles.length){ showFinished(); return; }
   currentIdx=idx; answered=false; attempts=0;
   answerInput.value=''; interimText.textContent='';
+  micInsertPos=0;
   feedback.textContent=''; translationBox.style.display='none';
   answerInput.classList.remove('correct-anim','wrong-anim');
   renderSubtitleHidden(idx);
@@ -1206,6 +1207,49 @@ function showFinished() {
 //  SPEECH RECOGNITION (locale follows learningLang)
 // ══════════════════════════════════════════════════════════
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+// Vị trí con trỏ (trong answerInput) mà đoạn giọng nói tiếp theo sẽ được
+// CHÈN vào (không ghi đè toàn bộ). Được đồng bộ mỗi khi người dùng gõ tay,
+// click, hoặc di chuyển con trỏ bằng phím mũi tên trong ô input — nhờ đó
+// nói tiếp ở đâu (sau khi di chuyển con trỏ) sẽ bổ sung đúng chỗ đó.
+let micInsertPos = null;
+
+function syncMicInsertPos(){ micInsertPos = answerInput.selectionStart; }
+answerInput.addEventListener('click', syncMicInsertPos);
+answerInput.addEventListener('keyup', syncMicInsertPos);
+answerInput.addEventListener('focus', syncMicInsertPos);
+
+// Chèn một đoạn transcript đã "final" vào vị trí micInsertPos hiện tại,
+// tự thêm khoảng trắng hợp lý ở hai đầu, rồi cập nhật micInsertPos về
+// ngay sau đoạn vừa chèn để lần nói kế tiếp nối tiếp đúng chỗ.
+function insertSpeechText(text){
+  if(!text) return;
+  const value = answerInput.value;
+  let pos = micInsertPos;
+  if(pos==null || pos<0 || pos>value.length) pos = value.length;
+  const before = value.slice(0,pos);
+  const after = value.slice(pos);
+  let insert = text;
+  if(before && !/\s$/.test(before)) insert = ' '+insert;
+  if(after && !/^\s/.test(after)) insert = insert+' ';
+  let newValue = before+insert+after;
+  let newPos = before.length+insert.length;
+
+  // Áp dụng thay thế ký tự Đức (ae->ä...) giống như khi gõ tay
+  if(learningLang==='de'){
+    const subst = applyGermanSubstitution(newValue);
+    if(subst!==newValue){
+      const diff = subst.length-newValue.length;
+      newValue = subst;
+      newPos = Math.max(0, newPos+diff);
+    }
+  }
+
+  answerInput.value = newValue;
+  answerInput.setSelectionRange(newPos,newPos);
+  micInsertPos = newPos;
+}
+
 if(SR){
   recognition=new SR();
   recognition.lang= learningLang==='de' ? 'de-DE' : 'en-US';
@@ -1213,17 +1257,22 @@ if(SR){
   recognition.interimResults=true;
 
   recognition.onresult=e=>{
-    let interim='', final='';
+    let interim='';
     for(let i=e.resultIndex;i<e.results.length;i++){
-      const t=e.results[i][0].transcript;
-      if(e.results[i].isFinal) final+=t; else interim+=t;
+      const r=e.results[i];
+      const t=r[0].transcript;
+      if(r.isFinal){
+        insertSpeechText(t.trim());
+        interimText.textContent='';
+      } else {
+        interim+=t;
+      }
     }
-    if(final){ answerInput.value=final.trim(); interimText.textContent=''; }
-    else interimText.textContent='🎤 '+interim;
+    if(interim) interimText.textContent='🎤 '+interim;
   };
 
   recognition.onend=()=>{
-    if(micAlwaysOn&&isListening){ try{ recognition.start(); }catch{} return; }
+    if((micAlwaysOn||isListening)&&isListening){ try{ recognition.start(); return; }catch{} }
     isListening=false;
     micBtn.classList.remove('listening','always-on');
     micBtn.textContent='🎤';
@@ -1231,7 +1280,7 @@ if(SR){
   };
 
   recognition.onerror=e=>{
-    if(e.error==='no-speech'&&micAlwaysOn) return;
+    if(e.error==='no-speech') return;
     isListening=false;
     micBtn.classList.remove('listening','always-on');
     micBtn.textContent='🎤';
@@ -1240,6 +1289,7 @@ if(SR){
 
 function startMic(){
   if(!SR){ alert('Dùng Chrome để có Speech Recognition.'); return; }
+  syncMicInsertPos();
   try{ recognition.start(); }catch{}
   isListening=true;
   micBtn.classList.toggle('always-on', micAlwaysOn);

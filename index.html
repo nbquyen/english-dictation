@@ -299,6 +299,7 @@
   <!-- Hotkeys -->
   <div class="hotkeys">
     <span><kbd>Enter</kbd> Check / Câu kế</span>
+    <span><kbd>Ctrl+Enter</kbd> Quay lại câu trước</span>
     <span><kbd>Ctrl+Alt</kbd> Phát lại</span>
     <span><kbd>Ctrl+Space</kbd> Gợi ý từ sai</span>
     <span><kbd>Ctrl</kbd> + <kbd>←</kbd> Bật/tắt mic</span>
@@ -977,6 +978,14 @@ function loadSentence(idx) {
   if(micAlwaysOn && recognition && !isListening) startMic();
 }
 
+// Quay lại nghe câu trước đó (Ctrl+Enter). Không thay đổi thống kê đúng/sai,
+// chỉ đưa người học về câu trước để nghe/gõ lại từ đầu.
+function previousSentence() {
+  if(currentIdx<=0 || !isStarted) return;
+  translationBox.style.display='none';
+  loadSentence(currentIdx-1);
+}
+
 function renderSubtitleHidden(idx) {
   const words=subtitles[idx].text.split(/\s+/);
   subtitleDisplay.innerHTML=words.map((w,i)=>
@@ -1281,8 +1290,14 @@ document.addEventListener('keydown',e=>{
     toggleMic();
     return;
   }
-  // Enter → check or next
-  if(e.key==='Enter'&&document.activeElement===answerInput){
+  // Ctrl+Enter → quay lại câu trước để nghe lại (works even while typing)
+  if(e.ctrlKey&&e.key==='Enter'&&!e.shiftKey&&!e.altKey){
+    e.preventDefault();
+    previousSentence();
+    return;
+  }
+  // Enter (không giữ Ctrl) → check hoặc câu kế
+  if(e.key==='Enter'&&!e.ctrlKey&&document.activeElement===answerInput){
     e.preventDefault();
     answered?nextSentence():checkAnswer();
   }
